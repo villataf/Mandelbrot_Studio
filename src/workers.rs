@@ -32,6 +32,8 @@ pub struct ViewResult {
     pub data: Vec<f32>,
     pub preview: bool,
     pub used: String,
+    /// Bits of the extended precision, when it was used.
+    pub extended_bits: Option<u32>,
     pub elapsed: Duration,
     pub error: Option<String>,
 }
@@ -111,6 +113,7 @@ impl ViewWorker {
                                     data: c.data,
                                     preview: div > 1,
                                     used: c.used,
+                                    extended_bits: c.extended_bits,
                                     elapsed: started.elapsed(),
                                     error: None,
                                 },
@@ -123,6 +126,7 @@ impl ViewWorker {
                                     data: vec![],
                                     preview: div > 1,
                                     used: String::new(),
+                                    extended_bits: None,
                                     elapsed: started.elapsed(),
                                     error: Some(e),
                                 },
@@ -303,7 +307,7 @@ mod tests {
 
     fn req(scale: f64) -> ViewRequest {
         ViewRequest {
-            params: FractalParams { view: View { cx: -0.743_643_887, cy: 0.131_825_904, scale }, max_iter: 3000 },
+            params: FractalParams { view: View::new(-0.743_643_887, 0.131_825_904, scale), max_iter: 3000 },
             w: 480,
             h: 270,
             engine: Engine::Cpu,

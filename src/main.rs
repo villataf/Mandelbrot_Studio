@@ -4,6 +4,7 @@
 
 mod animation;
 mod app;
+mod bigfix;
 mod compute;
 mod export;
 mod flight;
@@ -31,7 +32,7 @@ fn main() -> eframe::Result {
     if let Some(i) = args.iter().position(|a| a == "--confronto") {
         let num = |k: usize, d: f64| args.get(i + k).and_then(|s| s.parse::<f64>().ok()).unwrap_or(d);
         benchmark(
-            view::View { cx: num(1, -0.75), cy: num(2, 0.1), scale: num(3, 1e-3) },
+            view::View { x: bigfix::Big::parse(args.get(i + 1).map(String::as_str).unwrap_or("-0.75")).unwrap_or_default(), y: bigfix::Big::parse(args.get(i + 2).map(String::as_str).unwrap_or("0.1")).unwrap_or_default(), scale: num(3, 1e-3) },
             num(4, 10000.0) as u32,
             num(5, 960.0) as u32,
             num(6, 1060.0) as u32,
@@ -85,7 +86,14 @@ fn benchmark(view: view::View, max_iter: u32, w: u32, h: u32, folder: Option<std
     let params = FractalParams { view, max_iter };
     let never = || false;
     let started = std::time::Instant::now();
-    let reference = cpu::render(&params, w, h, &never, None).unwrap();
+    // Beyond 64-bit precision the processor uses the extended method, as the program does.
+    let reference = if view.needs_extended(h) {
+        let (d, bits) = compute::perturb::render_cpu(&view, w, h, max_iter, &never, None).unwrap();
+        println!("(precisione estesa: orbita di riferimento a {bits} bit)");
+        d
+    } else {
+        cpu::render(&params, w, h, &never, None).unwrap()
+    };
     let count = |d: &[f32], v: f32| d.iter().filter(|x| **x == v).count();
     println!(
         "CPU {w}×{h}, {max_iter} iterazioni: {:?} (interni {}, non decisi {}, esterni {})",
@@ -177,7 +185,7 @@ fn heavy_report(key: &str) {
 
     let Ok(ctx) = GpuContext::new(Some(key)) else { return };
     let params = FractalParams {
-        view: view::View { cx: -1.754_877_666_246_693, cy: 0.0, scale: 0.025 },
+        view: view::View::new(-1.754_877_666_246_693, 0.0, 0.025),
         max_iter: 1_000_000,
     };
     for p in [Precision::Perturbation, Precision::DoubleEmulated, Precision::DoubleNative] {
@@ -216,11 +224,7 @@ fn gpu_report(key: &str) {
                 max_iter: 2000,
             };
             let deep = FractalParams {
-                view: view::View {
-                    cx: -0.743_643_887_037_158_7,
-                    cy: 0.131_825_904_205_311_97,
-                    scale: 1.0e-9,
-                },
+                view: view::View::new(-0.743_643_887_037_158_7, 0.131_825_904_205_311_97, 1.0e-9),
                 max_iter: 5000,
             };
             for (name, params) in [("vista iniziale", shallow), ("zoom 1,25e9×", deep)] {

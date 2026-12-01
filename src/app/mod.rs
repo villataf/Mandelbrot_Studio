@@ -33,6 +33,7 @@ struct Shown {
     data: Vec<f32>,
     preview: bool,
     used: String,
+    extended_bits: Option<u32>,
     elapsed: Duration,
 }
 
@@ -45,16 +46,16 @@ struct Layer {
 }
 
 impl Layer {
-    /// Left, right, bottom, top in the complex plane.
-    fn extent(&self) -> (f64, f64, f64, f64) {
-        let v = self.view;
-        let hw = v.scale * self.aspect;
-        (v.cx - hw, v.cx + hw, v.cy - v.scale, v.cy + v.scale)
+    /// Left, right, bottom, top relative to the centre of `origin` (exact at any depth).
+    pub(super) fn extent_from(&self, origin: &View) -> (f64, f64, f64, f64) {
+        let (cx, cy) = origin.offset_to(&self.view);
+        let hw = self.view.scale * self.aspect;
+        (cx - hw, cx + hw, cy - self.view.scale, cy + self.view.scale)
     }
 
     fn covers(&self, other: &Layer) -> bool {
-        let (l, r, b, t) = self.extent();
-        let (ol, or, ob, ot) = other.extent();
+        let (l, r, b, t) = self.extent_from(&self.view);
+        let (ol, or, ob, ot) = other.extent_from(&self.view);
         l <= ol && r >= or && b <= ob && t >= ot
     }
 }
@@ -93,7 +94,8 @@ pub struct MandelApp {
     last_color: ColorSettings,
     view_px: (u32, u32),
     selection_start: Option<Pos2>,
-    hover: Option<(f64, f64)>,
+    /// The exact point under the mouse, as a view centred there.
+    hover: Option<View>,
     edit_re: String,
     edit_im: String,
     edit_zoom: String,
@@ -314,13 +316,12 @@ impl MandelApp {
     fn zoom_about(&mut self, px: f64, py: f64, factor: f64, secs: f64) {
         let (w, h) = self.view_points;
         // The point under the cursor now, which stays under it.
-        let (x, y) = self.s.view.pixel_to_complex(px, py, w, h);
+        let point = self.s.view.at_pixel(px, py, w, h);
         let base = self.target_view();
         let mut target = base;
         target.scale = (base.scale / factor).clamp(crate::view::MIN_SCALE, crate::view::MAX_SCALE);
-        let ps = 2.0 * target.scale / h;
-        target.cx = x - (px - w * 0.5) * ps;
-        target.cy = y + (py - h * 0.5) * ps;
+        let (dx, dy) = target.pixel_offset(px, py, w, h);
+        target = View { scale: target.scale, ..point.offset(-dx, -dy) };
         target.clamp();
         self.zoom_to(target, secs);
     }
@@ -858,6 +859,18 @@ impl MandelApp {
                         r.elapsed.as_millis(),
                         if self.flight.is_some() { " (durante la transizione)" } else { "" }
                     ));
+                    // Say so once when the extended precision starts or stops being used.
+                    let was = self.shown.as_ref().and_then(|s| s.extended_bits).is_some();
+                    match (was, r.extended_bits) {
+                        (false, Some(bits)) => self.notify(
+                            format!(
+                                "Precisione estesa attivata ({bits} bit): lo zoom ha superato i limiti dei numeri a 64 bit. Il calcolo è più lento."
+                            ),
+                            false,
+                        ),
+                        (true, None) => self.notify("Tornati alla precisione normale a 64 bit", false),
+                        _ => {}
+                    }
                     self.shown = Some(Shown {
                         request: r.request,
                         w: r.w,
@@ -865,6 +878,7 @@ impl MandelApp {
                         data: r.data,
                         preview: r.preview,
                         used: r.used,
+                        extended_bits: r.extended_bits,
                         elapsed: r.elapsed,
                     });
                     self.recolor = true;

@@ -68,9 +68,9 @@ pub fn render(
         if cancel() {
             return;
         }
-        let cy = p.view.cy - (row as f64 + 0.5 - half_h) * ps;
+        let cy = p.view.cy() - (row as f64 + 0.5 - half_h) * ps;
         for (col, v) in out.iter_mut().enumerate() {
-            let cx = p.view.cx + (col as f64 + 0.5 - half_w) * ps;
+            let cx = p.view.cx() + (col as f64 + 0.5 - half_w) * ps;
             *v = iterate(cx, cy, p.max_iter);
         }
         if let Some(pr) = progress {

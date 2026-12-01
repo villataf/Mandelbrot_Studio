@@ -5,7 +5,6 @@ use std::sync::atomic::Ordering;
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::MandelApp;
-use crate::view::View;
 
 impl MandelApp {
     pub(super) fn viewer(&mut self, ui: &mut egui::Ui) {
@@ -21,7 +20,7 @@ impl MandelApp {
 
         self.hover = resp.hover_pos().map(|p| {
             let (x, y) = local(p);
-            self.s.view.pixel_to_complex(x, y, w, h)
+            self.s.view.at_pixel(x, y, w, h)
         });
 
         self.view_points = (w, h);
@@ -59,9 +58,9 @@ impl MandelApp {
             if let Some(sel) = selection {
                 if sel.width() > 6.0 && sel.height() > 6.0 {
                     let (sx, sy) = local(sel.center());
-                    let (x, y) = self.s.view.pixel_to_complex(sx, sy, w, h);
                     let f = (sel.width() as f64 / w).max(sel.height() as f64 / h);
-                    let mut target = View { cx: x, cy: y, scale: self.s.view.scale * f };
+                    let mut target = self.s.view.at_pixel(sx, sy, w, h);
+                    target.scale = self.s.view.scale * f;
                     target.clamp();
                     self.zoom_to(target, super::ZOOM_STEP_SECS * 1.6);
                 }
@@ -71,8 +70,8 @@ impl MandelApp {
         if resp.double_clicked_by(PointerButton::Primary) {
             if let Some(p) = resp.interact_pointer_pos() {
                 let (x, y) = local(p);
-                let (cx, cy) = self.s.view.pixel_to_complex(x, y, w, h);
-                let mut target = View { cx, cy, scale: self.target_view().scale / 2.0 };
+                let mut target = self.s.view.at_pixel(x, y, w, h);
+                target.scale = self.target_view().scale / 2.0;
                 target.clamp();
                 self.zoom_to(target, super::ZOOM_STEP_SECS);
             }
@@ -86,8 +85,8 @@ impl MandelApp {
         if resp.clicked_by(PointerButton::Middle) {
             if let Some(p) = resp.interact_pointer_pos() {
                 let (x, y) = local(p);
-                let (cx, cy) = self.s.view.pixel_to_complex(x, y, w, h);
-                let mut target = View { cx, cy, scale: self.target_view().scale };
+                let mut target = self.s.view.at_pixel(x, y, w, h);
+                target.scale = self.target_view().scale;
                 target.clamp();
                 self.zoom_to(target, super::ZOOM_STEP_SECS);
             }
@@ -103,19 +102,18 @@ impl MandelApp {
         // top: a jump or a zoom never shows empty background.
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_gray(12));
+        let ps = 2.0 * self.s.view.scale / h;
+        // x, y: complex offsets from the centre of the current view.
         let corner = |x: f64, y: f64| {
-            let (px, py) = self.s.view.complex_to_pixel(x, y, w, h);
+            let (px, py) = (x / ps + w * 0.5, -y / ps + h * 0.5);
             Pos2::new(rect.min.x + px as f32, rect.min.y + py as f32)
         };
         let placed: Vec<Option<Rect>> = self
             .layers
             .iter()
             .map(|l| {
-                let v0 = l.view;
-                let img = Rect::from_two_pos(
-                    corner(v0.cx - v0.scale * l.aspect, v0.cy + v0.scale),
-                    corner(v0.cx + v0.scale * l.aspect, v0.cy - v0.scale),
-                );
+                let (lx, rx, by, ty) = l.extent_from(&self.s.view);
+                let img = Rect::from_two_pos(corner(lx, ty), corner(rx, by));
                 (img.is_finite() && img.width() < 1.0e6 && img.height() < 1.0e6 && img.width() > 0.5)
                     .then_some(img)
             })
@@ -166,9 +164,22 @@ impl MandelApp {
             ));
         }
         if self.s.view.at_precision_limit() {
-            lines.push("Limite di precisione raggiunto: questo è lo zoom massimo".into());
+            lines.push("Zoom massimo raggiunto (circa 10¹⁸⁰×)".into());
         }
         let mut y = rect.min.y + 8.0;
+
+        // Notice: the picture on screen was calculated beyond the limits of 64-bit numbers.
+        if let Some(bits) = self.shown.as_ref().and_then(|s| s.extended_bits) {
+            let text = format!(
+                "🔬 PRECISIONE ESTESA ATTIVA · {bits} bit · oltre i limiti dei numeri a 64 bit"
+            );
+            let galley = painter.layout_no_wrap(text, egui::FontId::proportional(14.0), Color32::BLACK);
+            let r = Rect::from_min_size(Pos2::new(rect.min.x + 8.0, y), galley.size() + Vec2::new(16.0, 8.0));
+            let amber = Color32::from_rgb(255, 196, 40);
+            painter.rect_filled(r, 5.0, amber);
+            painter.galley(r.min + Vec2::new(8.0, 4.0), galley, Color32::BLACK);
+            y += r.height() + 4.0;
+        }
         for l in lines {
             let galley =
                 painter.layout_no_wrap(l, egui::FontId::proportional(13.0), Color32::WHITE);

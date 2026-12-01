@@ -48,6 +48,15 @@ pub struct Computed {
     pub data: Vec<f32>,
     /// Plain words for what did the work, e.g. "GPU · RTX · doppia precisione emulata".
     pub used: String,
+    /// Bits of the reference orbit when the extended precision (beyond 64 bits) was used.
+    pub extended_bits: Option<u32>,
+}
+
+/// Bits the extended precision uses for a picture `height` pixels tall of `view`, or `None`
+/// when 64-bit floating point is enough.
+pub fn extended_bits(view: &View, height: u32) -> Option<u32> {
+    view.needs_extended(height)
+        .then(|| 64 * (crate::bigfix::limbs_for(view.pixel_size(height)) as u32 - 1))
 }
 
 /// State of the graphics card set-up.
@@ -111,6 +120,8 @@ impl ComputeHub {
         progress: Option<&AtomicU32>,
     ) -> Result<Option<Computed>, String> {
         let mut note = "";
+        let extended = extended_bits(&params.view, h);
+        let ext_words = extended.map(|b| format!(" · precisione estesa {b} bit")).unwrap_or_default();
         if engine == Engine::Gpu {
             match self.gpu_context() {
                 Some(ctx) => match ctx.pick_precision(precision, &params.view, h) {
@@ -118,7 +129,8 @@ impl ComputeHub {
                         Ok(Some(data)) => {
                             return Ok(Some(Computed {
                                 data,
-                                used: format!("GPU · {} · {}", ctx.entry.name, p.label()),
+                                used: format!("GPU · {} · {}{ext_words}", ctx.entry.name, p.label()),
+                                extended_bits: extended,
                             }))
                         }
                         Ok(None) => return Ok(None),
@@ -133,14 +145,20 @@ impl ComputeHub {
                 None => note = " (GPU non disponibile)",
             }
         }
-        Ok(
-            cpu::render(params, w, h, cancel, progress).map(|data| Computed {
-                data,
-                used: format!(
-                    "CPU · {} core · doppia precisione{note}",
-                    rayon::current_num_threads()
-                ),
-            }),
-        )
+        let cores = rayon::current_num_threads();
+        if extended.is_some() {
+            return Ok(perturb::render_cpu(&params.view, w, h, params.max_iter, cancel, progress).map(
+                |(data, bits)| Computed {
+                    data,
+                    used: format!("CPU · {cores} core · perturbazione · precisione estesa {bits} bit{note}"),
+                    extended_bits: Some(bits),
+                },
+            ));
+        }
+        Ok(cpu::render(params, w, h, cancel, progress).map(|data| Computed {
+            data,
+            used: format!("CPU · {cores} core · doppia precisione{note}"),
+            extended_bits: None,
+        }))
     }
 }

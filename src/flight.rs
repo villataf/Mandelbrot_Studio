@@ -26,6 +26,7 @@ pub struct Flight {
     r0: f64,
     length: f64,
     pure_zoom: Option<f64>,
+    r0_rev: f64,
     /// Larger side of the view divided by its half-height (2 × the wider of width/height ratio).
     side: f64,
 }
@@ -48,7 +49,8 @@ impl Flight {
     ) -> Flight {
         let side = 2.0 * aspect.clamp(0.1, 10.0).max(1.0);
         let (w0, w1) = (from.scale.max(1e-300) * side, to.scale.max(1e-300) * side);
-        let dist = ((to.cx - from.cx).powi(2) + (to.cy - from.cy).powi(2)).sqrt();
+        let (ox, oy) = from.offset_to(&to);
+        let dist = (ox * ox + oy * oy).sqrt();
         let rho2 = RHO * RHO;
         let (r0, length, pure_zoom) = if dist < 1e-12 * w0.min(w1) {
             // Same centre: only zoom.
@@ -63,9 +65,16 @@ impl Flight {
             let r1 = -b1.asinh();
             (r0, (r1 - r0) / RHO, None)
         };
+        // The same path seen from the end (for the distance still to go).
+        let r0_rev = if pure_zoom.is_some() {
+            0.0
+        } else {
+            let rho2 = RHO * RHO;
+            -((w0 * w0 - w1 * w1 + rho2 * rho2 * dist * dist) / (2.0 * w1 * rho2 * dist)).asinh()
+        };
         // Long journeys take longer, within reason.
         let duration = (SECONDS_PER_UNIT * length / speed.max(0.05)).clamp(0.4, 10.0);
-        Flight { from, to, iterations_from, iterations_to, duration, dist, r0, length, pure_zoom, side }
+        Flight { from, to, iterations_from, iterations_to, duration, dist, r0, r0_rev, length, pure_zoom, side }
     }
 
     /// Where the flight is at `t` (0..1 of its duration).
@@ -77,20 +86,25 @@ impl Flight {
         let e = ease(t);
         let s = e * self.length;
         let w0 = self.from.scale.max(1e-300) * self.side;
-        let (scale, along) = match self.pure_zoom {
-            Some(k) => (w0 * (k * e).exp(), 0.0),
+        let (scale, along, rem) = match self.pure_zoom {
+            Some(k) => (w0 * (k * e).exp(), 0.0, 1.0),
             None => {
                 let rho2 = RHO * RHO;
                 let r0 = self.r0;
                 let u = w0 / rho2 * (r0.cosh() * (RHO * s + r0).tanh() - r0.sinh());
                 let w = w0 * r0.cosh() / (RHO * s + r0).cosh();
-                (w, (u / self.dist).clamp(0.0, 1.0))
+                // The distance still to go, measured from the end along the same path in
+                // reverse, so landing on a very deep target stays exact.
+                let w1 = self.to.scale.max(1e-300) * self.side;
+                let rr = self.r0_rev;
+                let s_rev = (self.length - s).max(0.0);
+                let u_rev = w1 / rho2 * (rr.cosh() * (RHO * s_rev + rr).tanh() - rr.sinh());
+                (w, (u / self.dist).clamp(0.0, 1.0), (u_rev / self.dist).clamp(0.0, 1.0))
             }
         };
         let mut view = View {
-            cx: self.from.cx + (self.to.cx - self.from.cx) * along,
-            cy: self.from.cy + (self.to.cy - self.from.cy) * along,
             scale: if scale.is_finite() && scale > 0.0 { scale / self.side } else { self.to.scale },
+            ..View::lerp_centre(&self.from, &self.to, along, rem)
         };
         view.clamp();
         let li = (self.iterations_from.max(1) as f64).ln();
@@ -125,16 +139,12 @@ impl ZoomStep {
         let scale = (s0.ln() + (s1.ln() - s0.ln()) * e).exp();
         // A zoom about a fixed point moves the centre in proportion to the change of scale;
         // a pure move (same scale) follows the easing.
-        let w = if (s0 - s1).abs() > 1e-9 * s0.max(s1) {
-            ((s0 - scale) / (s0 - s1)).clamp(0.0, 1.0)
+        let (w, rem) = if (s0 - s1).abs() > 1e-9 * s0.max(s1) {
+            (((s0 - scale) / (s0 - s1)).clamp(0.0, 1.0), ((scale - s1) / (s0 - s1)).clamp(0.0, 1.0))
         } else {
-            e
+            (e, 1.0 - e)
         };
-        let mut v = View {
-            cx: self.from.cx + (self.to.cx - self.from.cx) * w,
-            cy: self.from.cy + (self.to.cy - self.from.cy) * w,
-            scale,
-        };
+        let mut v = View { scale, ..View::lerp_centre(&self.from, &self.to, w, rem) };
         v.clamp();
         v
     }
@@ -147,7 +157,7 @@ mod tests {
     #[test]
     fn zoom_step_keeps_the_fixed_point() {
         // Zoom 4× about the point under pixel (100, 50) of an 800×600 view.
-        let from = View { cx: -0.5, cy: 0.0, scale: 1.0 };
+        let from = View::new(-0.5, 0.0, 1.0);
         let mut to = from;
         to.zoom_at(100.0, 50.0, 800.0, 600.0, 4.0);
         let fixed = from.pixel_to_complex(100.0, 50.0, 800.0, 600.0);
@@ -167,11 +177,11 @@ mod tests {
 
     #[test]
     fn starts_and_ends_in_place_and_zooms_out_between() {
-        let a = View { cx: -0.75, cy: 0.1, scale: 1e-6 };
-        let b = View { cx: 0.28, cy: 0.01, scale: 2e-3 };
+        let a = View::new(-0.75, 0.1, 1e-6);
+        let b = View::new(0.28, 0.01, 2e-3);
         let f = Flight::new(a, b, 2000, 500, 1.5, 1.0);
         let (v0, i0) = f.at(0.0);
-        assert!(close(v0.cx, a.cx, 1e-9) && close(v0.scale, a.scale, 1e-6), "{v0:?}");
+        assert!(close(v0.cx(), a.cx(), 1e-9) && close(v0.scale, a.scale, 1e-6), "{v0:?}");
         assert_eq!(i0, 2000);
         let (mid, _) = f.at(0.5);
         assert!(mid.scale > b.scale, "should zoom out on the way: {mid:?}");
@@ -180,22 +190,39 @@ mod tests {
         assert_eq!(i1, 500);
         // Just before landing it is already almost there.
         let (near, _) = f.at(0.999);
-        assert!((near.cx - b.cx).abs() < 1e-3 && close(near.scale, b.scale, 0.05), "{near:?}");
+        assert!((near.cx() - b.cx()).abs() < 1e-3 && close(near.scale, b.scale, 0.05), "{near:?}");
+    }
+
+    #[test]
+    fn lands_exactly_on_a_target_beyond_64_bits() {
+        let target = View {
+            x: crate::bigfix::Big::parse("-1.99999999999999999999999999999999999999999987").unwrap(),
+            y: crate::bigfix::Big::ZERO,
+            scale: 1e-45,
+        };
+        let f = Flight::new(View::default(), target, 500, 5000, 1.5, 4.0);
+        // Near the end the view must be within a fraction of its own size of the target.
+        for t in [0.98, 0.995, 0.9999] {
+            let (v, _) = f.at(t);
+            let (dx, dy) = v.offset_to(&target);
+            assert!(dx.abs() < v.scale * 2.0 && dy.abs() < v.scale * 2.0, "t={t} dx={dx} scale={}", v.scale);
+        }
+        assert_eq!(f.at(1.0).0, target);
     }
 
     #[test]
     fn deep_start_is_accurate() {
-        let a = View { cx: -0.743_643_887_037_158_7, cy: 0.131_825_904_205_311_97, scale: 1e-11 };
+        let a = View::new(-0.743_643_887_037_158_7, 0.131_825_904_205_311_97, 1e-11);
         let f = Flight::new(a, View::default(), 5000, 500, 1.5, 1.0);
         let (v, _) = f.at(0.001);
-        assert!((v.cx - a.cx).abs() < 1e-10 && v.scale < 1e-9, "{v:?}");
+        assert!((v.cx() - a.cx()).abs() < 1e-10 && v.scale < 1e-9, "{v:?}");
         assert!(f.duration > 1.0 && f.duration <= 10.0);
     }
 
     #[test]
     fn pure_zoom() {
-        let a = View { cx: -0.5, cy: 0.0, scale: 1.0 };
-        let b = View { cx: -0.5, cy: 0.0, scale: 1e-4 };
+        let a = View::new(-0.5, 0.0, 1.0);
+        let b = View::new(-0.5, 0.0, 1e-4);
         let f = Flight::new(a, b, 100, 100, 1.5, 1.0);
         let (m, _) = f.at(0.5);
         assert!(close(m.scale, (1e-4f64).powf(ease(0.5)), 1e-9));

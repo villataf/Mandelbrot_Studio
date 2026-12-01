@@ -2,7 +2,7 @@
 
 use rayon::prelude::*;
 
-use crate::compute::{cpu, Cancel, UNKNOWN};
+use crate::compute::{cpu, perturb, Cancel, UNKNOWN};
 use crate::view::{View, BASE_SCALE};
 
 /// A suggested iteration count and how it was found.
@@ -35,19 +35,25 @@ pub fn analyse(view: &View, aspect: f64, cancel: &Cancel<'_>) -> Option<Recommen
     let w = 96u32;
     let h = ((w as f64 / aspect.max(0.2)).round() as u32).clamp(24, 96);
     let ps = 2.0 * view.scale / h as f64;
-    let values: Vec<f32> = (0..h)
+    let values: Vec<f32> = if view.needs_extended(h) {
+        // Beyond 64-bit precision: the same sample with the extended-precision method.
+        perturb::render_cpu(view, w, h, cap, cancel, None)?.0
+    } else {
+        let (vcx, vcy) = (view.cx(), view.cy());
+        (0..h)
         .into_par_iter()
         .flat_map_iter(|row| {
-            let cy = view.cy - (row as f64 + 0.5 - h as f64 * 0.5) * ps;
+            let cy = vcy - (row as f64 + 0.5 - h as f64 * 0.5) * ps;
             (0..w).map(move |col| {
                 if cancel() {
                     return UNKNOWN;
                 }
-                let cx = view.cx + (col as f64 + 0.5 - w as f64 * 0.5) * ps;
+                let cx = vcx + (col as f64 + 0.5 - w as f64 * 0.5) * ps;
                 cpu::iterate(cx, cy, cap)
             })
         })
-        .collect();
+        .collect()
+    };
     if cancel() {
         return None;
     }
@@ -85,11 +91,7 @@ mod tests {
     #[test]
     fn deeper_needs_more() {
         let shallow = View::default();
-        let deep = View {
-            cx: -0.743_643_887_037_158_7,
-            cy: 0.131_825_904_205_311_97,
-            scale: 1e-8,
-        };
+        let deep = View::new(-0.743_643_887_037_158_7, 0.131_825_904_205_311_97, 1e-8);
         let never = || false;
         let a = analyse(&shallow, 1.5, &never).unwrap();
         let b = analyse(&deep, 1.5, &never).unwrap();

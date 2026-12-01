@@ -7,7 +7,7 @@ use crate::compute::gpu::{Precision, PrecisionChoice};
 use crate::compute::{Engine, GpuState};
 use crate::palette::{self, ColorStop, Mapping, Palette};
 use crate::settings::{self, Location};
-use crate::view::{format_zoom, parse_number, View};
+use crate::view::{format_zoom, parse_coordinate, parse_number, View};
 
 const WARN: Color32 = Color32::from_rgb(255, 200, 80);
 const ERROR: Color32 = Color32::from_rgb(255, 140, 120);
@@ -43,8 +43,8 @@ impl MandelApp {
     fn position_section(&mut self, ui: &mut egui::Ui) {
         let decimals = self.s.view.coordinate_decimals(self.view_px.1);
         if self.edits_for != Some(self.s.view) && !self.editing_coords {
-            self.edit_re = format!("{:.*}", decimals, self.s.view.cx);
-            self.edit_im = format!("{:.*}", decimals, self.s.view.cy);
+            self.edit_re = self.s.view.x.to_decimal(decimals);
+            self.edit_im = self.s.view.y.to_decimal(decimals);
             self.edit_zoom = format!("{:.6e}", self.s.view.zoom());
             self.edits_for = Some(self.s.view);
         }
@@ -100,12 +100,12 @@ impl MandelApp {
             .on_hover_text("Quando cambi posizione o zoomi: movimento fluido invece di un salto");
         if go {
             match (
-                parse_number(&self.edit_re),
-                parse_number(&self.edit_im),
+                parse_coordinate(&self.edit_re),
+                parse_coordinate(&self.edit_im),
                 parse_number(&self.edit_zoom),
             ) {
                 (Some(re), Some(im), Some(z)) if z > 0.0 => {
-                    let mut target = View { cx: re, cy: im, scale: self.s.view.scale };
+                    let mut target = View { x: re, y: im, scale: self.s.view.scale };
                     target.set_zoom(z);
                     let it = self.s.iterations;
                     self.go_to(target, it);
@@ -630,8 +630,9 @@ impl MandelApp {
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let d = self.s.view.coordinate_decimals(self.view_px.1);
-            let (x, y) = self.hover.unwrap_or((self.s.view.cx, self.s.view.cy));
-            ui.label(RichText::new(format!("Re {x:+.d$}  Im {y:+.d$}")).monospace());
+            let p = self.hover.unwrap_or(self.s.view);
+            let sign = |s: String| if s.starts_with('-') { s } else { format!("+{s}") };
+            ui.label(RichText::new(format!("Re {}  Im {}", sign(p.x.to_decimal(d)), sign(p.y.to_decimal(d)))).monospace());
             ui.separator();
             ui.label(format!("Zoom {}", format_zoom(self.s.view.zoom())));
             ui.separator();

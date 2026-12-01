@@ -170,16 +170,13 @@ impl Animation {
         let scale = lerp(la, lb, e).exp();
         // The centre moves so the destination approaches steadily on screen: when zooming
         // in, the target point stays in view instead of drifting.
-        let w = if (a.view.scale - b.view.scale).abs() > 1e-9 * a.view.scale.max(b.view.scale) {
-            ((a.view.scale - scale) / (a.view.scale - b.view.scale)).clamp(0.0, 1.0)
+        let (sa, sb) = (a.view.scale, b.view.scale);
+        let (w, rem) = if (sa - sb).abs() > 1e-9 * sa.max(sb) {
+            (((sa - scale) / (sa - sb)).clamp(0.0, 1.0), ((scale - sb) / (sa - sb)).clamp(0.0, 1.0))
         } else {
-            e
+            (e, 1.0 - e)
         };
-        let view = View {
-            cx: lerp(a.view.cx, b.view.cx, w),
-            cy: lerp(a.view.cy, b.view.cy, w),
-            scale,
-        };
+        let view = View { scale, ..View::lerp_centre(&a.view, &b.view, w, rem) };
         let iterations = lerp(
             (a.iterations.max(1) as f64).ln(),
             (b.iterations.max(1) as f64).ln(),
@@ -247,7 +244,7 @@ mod tests {
     fn kf(cx: f64, scale: f64, iters: u32, duration: f32) -> Keyframe {
         Keyframe {
             name: String::new(),
-            view: View { cx, cy: 0.0, scale },
+            view: View::new(cx, 0.0, scale),
             iterations: iters,
             color: ColorSettings::default(),
             duration,

@@ -55,7 +55,17 @@ impl Precision {
             Precision::Single => 2.0e-6,
             Precision::Perturbation => 0.0,
             Precision::DoubleEmulated => 1.0e-13,
-            Precision::DoubleNative => 0.0,
+            Precision::DoubleNative => crate::view::EXTENDED_BELOW,
+        }
+    }
+
+    /// Whether this precision can draw a picture `height` pixels tall of `view` at all.
+    pub fn can_draw(self, view: &View, height: u32) -> bool {
+        match self {
+            // The differences from the reference are single-precision numbers, which stop
+            // at about 10⁻³⁸: keep a safe margin.
+            Precision::Perturbation => view.pixel_size(height) >= PERTURBATION_MIN_PIXEL,
+            _ => view.relative_pixel(height) >= self.min_relative_pixel(),
         }
     }
 
@@ -89,11 +99,9 @@ impl PrecisionChoice {
     }
 }
 
-/// How small a pixel is relative to the size of the coordinates.
-pub fn relative_pixel(view: &View, height: u32) -> f64 {
-    let mag = view.cx.abs().max(view.cy.abs()).max(2.0);
-    view.pixel_size(height) / mag
-}
+/// Smallest pixel the graphics card's perturbation draws; deeper pictures are drawn by the
+/// processor, whose 64-bit differences reach 10⁻³⁰⁰.
+pub const PERTURBATION_MIN_PIXEL: f64 = 1.0e-30;
 
 fn backend_name(b: wgpu::Backend) -> &'static str {
     match b {
@@ -504,24 +512,23 @@ impl GpuContext {
         height: u32,
     ) -> Option<Precision> {
         match choice {
-            PrecisionChoice::Fixed(p) if self.has(p) => Some(p),
-            _ => {
-                let rel = relative_pixel(view, height);
-                Precision::ALL
-                    .into_iter()
-                    .find(|p| self.has(*p) && rel >= p.min_relative_pixel())
+            // A fixed choice is followed, unless the zoom is beyond what it can draw at all
+            // (past the limits of 64-bit numbers only perturbation still works).
+            PrecisionChoice::Fixed(p)
+                if self.has(p) && (p.can_draw(view, height) || !view.needs_extended(height)) =>
+            {
+                Some(p)
             }
+            _ => Precision::ALL
+                .into_iter()
+                .find(|p| self.has(*p) && p.can_draw(view, height)),
         }
     }
 
     /// Compare a deep-zoom image against the processor's result.
     fn self_test(&self, precision: Precision) -> Result<f64, String> {
         let params = FractalParams {
-            view: View {
-                cx: -0.743_643_887_037_158_7,
-                cy: 0.131_825_904_205_311_97,
-                scale: 4.0e-10,
-            },
+            view: View::new(-0.743_643_887_037_158_7, 0.131_825_904_205_311_97, 4.0e-10),
             max_iter: 4000,
         };
         let (w, h) = (48u32, 32u32);
@@ -636,18 +643,15 @@ impl GpuContext {
         let pix = p.view.pixel_size(h);
         let mut reference = ([0.0f32, 0.0f32], 0u32);
         let orbit_buffer = if precision == Precision::Perturbation {
-            let (rx, ry) = super::perturb::reference_point(&p.view, w, h, p.max_iter, cancel);
+            // The reference orbit is computed on the processor with as many bits as the
+            // zoom needs, then rounded to 32 bits for the card.
+            let max_len = (self.max_binding / 8).max(2) as usize;
+            let r = super::perturb::reference(&p.view, w, h, p.max_iter, max_len, cancel);
             if cancel() {
                 return Ok(None);
             }
-            let max_len = (self.max_binding / 8).max(2) as usize;
-            let orbit = super::perturb::reference_orbit(
-                p.view.cx + rx * pix,
-                p.view.cy - ry * pix,
-                p.max_iter,
-                max_len,
-            );
-            reference = ([rx as f32, ry as f32], orbit.len() as u32);
+            let orbit: Vec<[f32; 2]> = r.orbit.iter().map(|z| [z[0] as f32, z[1] as f32]).collect();
+            reference = ([r.px as f32, r.py as f32], orbit.len() as u32);
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("mandelbrot-orbit"),
                 size: (orbit.len() * 8) as u64,
@@ -689,8 +693,8 @@ impl GpuContext {
             ],
         });
 
-        let mut cx = split3(p.view.cx);
-        let mut cy = split3(p.view.cy);
+        let mut cx = split3(p.view.cx());
+        let mut cy = split3(p.view.cy());
         cx[3] = reference.0[0];
         cy[3] = reference.0[1];
         let mut params = GpuParams {

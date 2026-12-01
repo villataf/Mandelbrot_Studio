@@ -10,7 +10,19 @@ use crate::compute::Engine;
 use crate::export::ImageOptions;
 use crate::palette::{ColorSettings, Palette};
 use crate::video::VideoSettings;
-use crate::view::{f64_exact, parse_number, View};
+use crate::bigfix::Big;
+use crate::view::{f64_exact, parse_coordinate, parse_number, View};
+
+/// A centre coordinate as decimal text: the shortest exact form while 64-bit numbers are
+/// enough, otherwise every digit the zoom needs.
+fn centre_text(c: &Big, view: &View) -> String {
+    let f = c.to_f64();
+    if Big::from_f64(f) == *c {
+        f64_exact(f)
+    } else {
+        c.to_decimal(view.coordinate_decimals(1000) + 6)
+    }
+}
 
 /// A saved place: centre, zoom, iterations and (optionally) colours.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,8 +51,9 @@ impl Location {
         Location {
             kind: Self::KIND.into(),
             name: name.into(),
-            center_re: f64_exact(view.cx),
-            center_im: f64_exact(view.cy),
+            // Every digit the zoom needs (far more than 64-bit numbers hold at deep zooms).
+            center_re: centre_text(&view.x, view),
+            center_im: centre_text(&view.y, view),
             scale: f64_exact(view.scale),
             zoom: format!("{:e}", view.zoom()),
             iterations,
@@ -50,8 +63,8 @@ impl Location {
 
     pub fn view(&self) -> Option<View> {
         let mut v = View {
-            cx: parse_number(&self.center_re)?,
-            cy: parse_number(&self.center_im)?,
+            x: parse_coordinate(&self.center_re)?,
+            y: parse_coordinate(&self.center_im)?,
             scale: parse_number(&self.scale)?,
         };
         if v.scale <= 0.0 {
@@ -199,41 +212,25 @@ impl Default for AppSettings {
             favourites: vec![
                 Location::new(
                     "Valle dei cavallucci marini",
-                    &View {
-                        cx: -0.743_643_887_037_158_7,
-                        cy: 0.131_825_904_205_311_97,
-                        scale: 2.0e-3,
-                    },
+                    &View::new(-0.743_643_887_037_158_7, 0.131_825_904_205_311_97, 2.0e-3),
                     1500,
                     None,
                 ),
                 Location::new(
                     "Valle degli elefanti",
-                    &View {
-                        cx: 0.282_5,
-                        cy: 0.01,
-                        scale: 0.02,
-                    },
+                    &View::new(0.282_5, 0.01, 0.02),
                     1000,
                     None,
                 ),
                 Location::new(
                     "Spirale tripla",
-                    &View {
-                        cx: -0.088,
-                        cy: 0.654,
-                        scale: 0.012,
-                    },
+                    &View::new(-0.088, 0.654, 0.012),
                     1200,
                     None,
                 ),
                 Location::new(
                     "Mini-Mandelbrot",
-                    &View {
-                        cx: -1.754_877_666_246_693,
-                        cy: 0.0,
-                        scale: 0.025,
-                    },
+                    &View::new(-1.754_877_666_246_693, 0.0, 0.025),
                     1000,
                     None,
                 ),
@@ -302,11 +299,7 @@ mod tests {
 
     #[test]
     fn location_round_trip_is_exact() {
-        let v = View {
-            cx: -0.743_643_887_037_158_7,
-            cy: 0.131_825_904_205_311_97,
-            scale: 3.3e-11,
-        };
+        let v = View::new(-0.743_643_887_037_158_7, 0.131_825_904_205_311_97, 3.3e-11);
         let loc = Location::new("prova", &v, 4321, None);
         let json = serde_json::to_string(&loc).unwrap();
         let back: Location = serde_json::from_str(&json).unwrap();
@@ -321,6 +314,6 @@ mod tests {
         let loc = Location::from_clipboard_text("re=-0,75 im=0,1 zoom=1000").unwrap();
         let v = loc.view().unwrap();
         assert!((v.zoom() - 1000.0).abs() < 1e-6);
-        assert_eq!(v.cx, -0.75);
+        assert_eq!(v.cx(), -0.75);
     }
 }

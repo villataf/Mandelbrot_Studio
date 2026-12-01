@@ -44,7 +44,7 @@ pub fn run(dir: PathBuf) -> bool {
     let color = ColorSettings::default();
     let lut = Lut::new(&color.palette);
     let params = FractalParams {
-        view: View { cx: -0.743_643_887_037_158_7, cy: 0.131_825_904_205_311_97, scale: 2.0e-3 },
+        view: View::new(-0.743_643_887_037_158_7, 0.131_825_904_205_311_97, 2.0e-3),
         max_iter: 1500,
     };
     for (name, options) in [
