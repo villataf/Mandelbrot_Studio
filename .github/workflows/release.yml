@@ -1,12 +1,15 @@
 name: Build and Release
 
+# Compila le sei versioni e le carica nella Release di GitHub, dove il programma controlla
+# se c'è una versione nuova. Tutte le azioni usate girano su Node.js 24 (o non usano Node).
+
 on:
   push:
     tags:
       - 'v*' # Si attiva automaticamente quando crei un tag es. v1.0.0
   release:
     types: [published]
-    
+
 permissions:
   contents: write
 
@@ -14,7 +17,7 @@ jobs:
   build:
     name: Build for ${{ matrix.os }} (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    
+
     strategy:
       fail-fast: false
       matrix:
@@ -22,64 +25,75 @@ jobs:
           # --- WINDOWS ---
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            bin_name: mandelbrot-studio.exe
             archive_name: mandelbrot-studio-windows-amd64.zip
           - os: windows-latest
             target: aarch64-pc-windows-msvc
-            bin_name: mandelbrot-studio.exe
             archive_name: mandelbrot-studio-windows-arm64.zip
 
-          # --- LINUX ---
-          - os: ubuntu-latest
+          # --- LINUX --- (ARM su una macchina ARM: niente compilazione incrociata)
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            bin_name: mandelbrot-studio
             archive_name: mandelbrot-studio-linux-amd64.tar.gz
-          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            bin_name: mandelbrot-studio
             archive_name: mandelbrot-studio-linux-arm64.tar.gz
 
           # --- macOS ---
           - os: macos-latest
             target: x86_64-apple-darwin
-            bin_name: mandelbrot-studio
             archive_name: mandelbrot-studio-macos-intel.tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
-            bin_name: mandelbrot-studio
             archive_name: mandelbrot-studio-macos-apple-silicon.tar.gz
 
     steps:
       - name: Checkout del codice
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Installa Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
+      - name: Librerie di sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+
       - name: Compila il progetto (Release)
-        uses: actions-rs/cargo@v1
-        with:
-          use-cross: true
-          command: build
-          args: --release --target ${{ matrix.target }}
+        run: cargo build --release --target ${{ matrix.target }}
 
       - name: Prepara archivio Windows (ZIP)
-        if: startsWith(matrix.os, 'windows')
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $bin = "target/${{ matrix.target }}/release/${{ matrix.bin_name }}"
-          Compress-Archive -Path $bin -DestinationPath ${{ matrix.archive_name }}
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/mandelbrot-studio.exe", README.md, LICENSE pkg/
+          Compress-Archive -Path pkg/* -DestinationPath ${{ matrix.archive_name }}
 
-      - name: Prepara archivio Linux/macOS (TAR.GZ)
-        if: startsWith(matrix.os, 'ubuntu') || startsWith(matrix.os, 'macos')
+      - name: Prepara archivio Linux (TAR.GZ, con icona e voce di menu)
+        if: runner.os == 'Linux'
         run: |
-          bin="target/${{ matrix.target }}/release/${{ matrix.bin_name }}"
-          tar -czvf ${{ matrix.archive_name }} -C "$(dirname $bin)" "$(basename $bin)"
+          mkdir -p pkg/assets/linux
+          cp target/${{ matrix.target }}/release/mandelbrot-studio README.md LICENSE pkg/
+          cp assets/icon-*.png pkg/assets/
+          cp assets/linux/* pkg/assets/linux/
+          cp assets/linux/installa.sh pkg/
+          chmod +x pkg/installa.sh pkg/mandelbrot-studio
+          tar -czvf ${{ matrix.archive_name }} -C pkg .
+
+      - name: Prepara archivio macOS (TAR.GZ, con l'app e l'icona)
+        if: runner.os == 'macOS'
+        run: |
+          sh assets/macos/crea-app.sh target/${{ matrix.target }}/release/mandelbrot-studio
+          mkdir -p pkg
+          mv "Mandelbrot Studio.app" pkg/
+          cp README.md LICENSE pkg/
+          tar -czvf ${{ matrix.archive_name }} -C pkg .
 
       - name: Carica l'eseguibile nella Release di GitHub
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           files: ${{ matrix.archive_name }}
         env:
