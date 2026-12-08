@@ -1,4 +1,4 @@
-//! Photoshop-style windows: Posizione, Iterazioni, Calcolo, Colori and Animazione are
+//! Separate, dockable windows: Posizione, Iterazioni, Calcolo, Colori and Animazione are
 //! separate windows that can be docked to the edges or beside each other (as tabs or
 //! stacked), dragged out to float anywhere, closed, and opened again from the "Visualizza"
 //! menu. The fractal view stays in the middle. The layout is remembered between sessions.

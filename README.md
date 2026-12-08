@@ -1,6 +1,6 @@
 # Mandelbrot Studio
 
-**Versione 0.8.0**
+**Versione 0.8.5**
 
 Esploratore dell'insieme di Mandelbrot scritto in Rust, per Windows, Linux e macOS
 (processori Intel/AMD a 64 bit e ARM64). Calcola sul processore o sulla scheda grafica,
@@ -46,8 +46,11 @@ arriva a zoom di circa 10¹⁸⁰×, salva immagini e crea animazioni video a ke
   - un messaggio nella barra in basso quando si attiva e quando si torna ai 64 bit;
   - la scritta «precisione estesa N bit» nella riga «Ultimo calcolo» e nella barra di stato.
 - **Iterazioni**: cursore logaritmico (fino a 1.000.000), valore esatto (fino a 50 milioni),
-  tasti `[` `]`, e un **valore consigliato** ottenuto analizzando la zona inquadrata; si
-  applica con un clic, con il tasto `I` o in automatico. I punti interni all'insieme vengono
+  tasti `[` `]`, e un **valore consigliato** per la zona inquadrata. Il consiglio guarda sia
+  i punti più lenti di un campione sia il **bordo dell'insieme**: segue il bordo fino a un
+  pixel di distanza e misura quante iterazioni servono lì, così i mini-Mandelbrot non
+  diventano macchie nere. Per impostazione predefinita viene applicato da solo (casella «Usa
+  sempre le iterazioni consigliate»); altrimenti con un clic o il tasto `I`. I punti interni all'insieme vengono
   riconosciuti presto (controllo dei cicli), così molte iterazioni non rallentano inutilmente.
 
 ### Navigazione
@@ -93,7 +96,7 @@ arriva a zoom di circa 10¹⁸⁰×, salva immagini e crea animazioni video a ke
 
 ### Interfaccia
 
-- **Finestre in stile Photoshop**: Posizione, Iterazioni, Calcolo, Colori e Animazione sono
+- **Finestre separate e agganciabili**: Posizione, Iterazioni, Calcolo, Colori e Animazione sono
   finestre separate. Trascinando la linguetta si agganciano ai bordi, una sopra l'altra o
   come schede affiancate, oppure si lasciano libere sopra il frattale; si chiudono con la ×.
   Il menu **Visualizza** le mostra e nasconde (anche con `F3`…`F7`; `F2` le nasconde e le
@@ -153,9 +156,10 @@ Il programma si trova in `target/release/`. Su Linux servono anche le librerie d
 di X11/Wayland (`libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev
 libxi-dev libgl1-mesa-dev`).
 
-Il file `.github/workflows/build.yml` compila su GitHub tutte e sei le versioni: Windows,
-Linux e macOS, ciascuno per Intel/AMD e ARM64. Pubblicando un'etichetta di versione
-(per esempio `0.8.0`) crea anche la release con gli archivi
+Su GitHub, `.github/workflows/build.yml` compila e prova a ogni modifica tutte e sei le
+versioni (Windows, Linux e macOS, ciascuno per Intel/AMD e ARM64);
+`.github/workflows/release.yml`, quando si pubblica una Release (o un'etichetta `v…`),
+carica nella Release gli archivi
 `mandelbrot-studio-windows-amd64.zip`, `…-linux-arm64.tar.gz`, `…-macos-apple-silicon.tar.gz`
 e così via, che il controllo degli aggiornamenti riconosce.
 

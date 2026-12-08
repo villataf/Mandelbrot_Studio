@@ -146,6 +146,9 @@ pub struct AppSettings {
     pub gpu_adapter: Option<String>,
     pub precision: PrecisionChoice,
     pub ffmpeg_path: String,
+    /// Always use the suggested iterations (on by default). Saved under a new name, so
+    /// settings from before 0.8, where it was off, start with it on.
+    #[serde(rename = "usa_iterazioni_consigliate")]
     pub auto_iterations: bool,
     pub iterations: u32,
     pub view: View,
@@ -209,7 +212,7 @@ impl Default for AppSettings {
             gpu_adapter: None,
             precision: PrecisionChoice::Auto,
             ffmpeg_path: String::new(),
-            auto_iterations: false,
+            auto_iterations: true,
             iterations: 500,
             view: View::default(),
             color: ColorSettings::default(),

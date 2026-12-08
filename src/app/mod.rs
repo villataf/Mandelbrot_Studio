@@ -877,9 +877,9 @@ impl MandelApp {
                 } else {
                     ("🌙", "Passa alla modalità notte", egui::Color32::from_rgb(40, 60, 150))
                 };
-                let button = egui::Button::new(RichText::new(icon).size(22.0).color(color))
-                    .min_size(Vec2::new(34.0, 28.0))
-                    .stroke(egui::Stroke::new(1.5f32, color));
+                let button = egui::Button::new(RichText::new(icon).size(16.0).color(color))
+                    .min_size(Vec2::new(28.0, 24.0))
+                    .stroke(egui::Stroke::new(1.0f32, color));
                 if ui.add(button).on_hover_text(tip).clicked() {
                     self.s.theme = if night { Theme::Light } else { Theme::Night };
                     apply_theme(ctx, self.s.theme);

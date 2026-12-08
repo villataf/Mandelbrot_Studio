@@ -775,20 +775,27 @@ impl MandelApp {
         egui::Window::new("Informazioni")
             .open(&mut about)
             .collapsible(false)
+            // Wide enough that no line wraps (the settings path can be long).
+            .resizable(false)
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.screen_rect().center())
             .show(ctx, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 ui.heading("Mandelbrot Studio");
+                ui.label("2026 - 2027 Federico Villata");
                 ui.label(format!("Versione {}", env!("CARGO_PKG_VERSION")));
                 ui.label("Esploratore dell'insieme di Mandelbrot con calcolo su CPU o GPU.");
                 ui.label("Licenza GNU GPL v3 o successiva.");
-                ui.label(
-                    RichText::new(format!(
-                        "Impostazioni e palette in: {}",
-                        settings::config_dir().display()
-                    ))
-                    .small()
-                    .weak(),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "Impostazioni e palette in: {}",
+                            settings::config_dir().display()
+                        ))
+                        .small()
+                        .weak(),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Extend),
                 );
             });
         self.show_about = about;
