@@ -1,6 +1,6 @@
 # Mandelbrot Studio
 
-**Versione 0.7.0**
+**Versione 0.8.0**
 
 Esploratore dell'insieme di Mandelbrot scritto in Rust, per Windows, Linux e macOS
 (processori Intel/AMD a 64 bit e ARM64). Calcola sul processore o sulla scheda grafica,
@@ -8,6 +8,10 @@ arriva a zoom di circa 10¹⁸⁰×, salva immagini e crea animazioni video a ke
 
 ## Novità
 
+- **0.8.0** – Icona dell'applicazione (Windows, Linux, macOS); controllo automatico degli
+  aggiornamenti su GitHub con richiesta prima di scaricare; le sezioni Posizione, Iterazioni,
+  Calcolo, Colori e Animazione sono finestre separate, agganciabili ai bordi o libere,
+  gestite dal menu Visualizza.
 - **0.7.0** – Precisione estesa oltre i 64 bit: zoom fino a circa 10¹⁸⁰× (prima circa
   10¹²×), con un avviso giallo quando è in uso. Coordinate e file salvati conservano tutte
   le cifre.
@@ -55,7 +59,7 @@ arriva a zoom di circa 10¹⁸⁰×, salva immagini e crea animazioni video a ke
 - **Transizione tra posizioni**: andando a un preferito, a coordinate scritte, a un keyframe
   o alla vista iniziale la vista "vola" (zoom indietro, spostamento, zoom avanti), come su
   mandelbrot.site. Le immagini precedenti restano visibili sotto, in scala, e ogni nuova
-  immagine compare in dissolvenza. Si disattiva con la casella «Transizione animata».
+  immagine compare in dissolvenza. Si disattiva in **Impostazioni → Transizione animata tra posizioni**.
 - **Coordinate**: si scrivono a mano (Reale, Immaginaria, Zoom), si copiano e incollano, si
   salvano e ricaricano da file `.json` con tutte le cifre e si tengono tra i preferiti.
 
@@ -89,11 +93,41 @@ arriva a zoom di circa 10¹⁸⁰×, salva immagini e crea animazioni video a ke
 
 ### Interfaccia
 
-- Pannello sinistro (posizione, iterazioni, calcolo, colori) e destro (animazione ed
-  esportazione video), riducibili con i pulsanti « e » o con `F2` / `F3`.
+- **Finestre in stile Photoshop**: Posizione, Iterazioni, Calcolo, Colori e Animazione sono
+  finestre separate. Trascinando la linguetta si agganciano ai bordi, una sopra l'altra o
+  come schede affiancate, oppure si lasciano libere sopra il frattale; si chiudono con la ×.
+  Il menu **Visualizza** le mostra e nasconde (anche con `F3`…`F7`; `F2` le nasconde e le
+  riporta tutte), e ripristina la disposizione iniziale. La disposizione viene ricordata
+  alla riapertura.
+- Il programma si apre a tutto schermo (finestra ingrandita); `F11` o **Visualizza → Schermo
+  intero** passa allo schermo intero senza bordi. La guida dei comandi si apre al centro.
 - Menu **Impostazioni**: aspetto (chiaro, notte o come il sistema; anche con il pulsante
   🌙/☀ in alto a destra), posizione all'apertura (ultima usata o vista iniziale),
-  transizioni animate sì/no.
+  transizioni animate sì/no (solo qui), controllo degli aggiornamenti.
+
+## Aggiornamenti
+
+All'avvio il programma controlla su GitHub
+([villataf/Mandelbrot_Studio](https://github.com/villataf/Mandelbrot_Studio/releases)) se
+c'è una versione più recente. Se c'è, chiede se scaricarla: **Scarica** apre nel browser
+l'archivio adatto al computer (Windows, Linux o macOS, Intel/AMD o ARM), **Novità** mostra la
+pagina della versione, **Salta questa versione** non la ripropone più. Non scarica né
+installa nulla da solo. Il controllo si fa anche a mano da **Aiuto → Controlla
+aggiornamenti…** e si può disattivare in **Impostazioni**. Usa il programma `curl` del
+sistema (su Windows, in sua mancanza, PowerShell).
+
+## Installazione e icona
+
+- **Windows**: l'icona è dentro il programma (`mandelbrot-studio.exe`); basta estrarre
+  l'archivio e avviarlo.
+- **Linux**: estrai l'archivio e lancia `sh installa.sh`. Copia il programma in
+  `~/.local/bin`, l'icona nel tema delle icone e aggiunge «Mandelbrot Studio» al menu delle
+  applicazioni (serve perché l'icona compaia anche con Wayland).
+- **macOS**: l'archivio contiene «Mandelbrot Studio.app» con l'icona; trascinalo in
+  Applicazioni. Per crearlo da sé dopo aver compilato: `sh assets/macos/crea-app.sh`.
+
+Le icone (`assets/icon-*.png`, `assets/icon.ico`) sono disegnate dal programma stesso con
+`cargo test make_icon_files -- --ignored`.
 
 ## Requisiti
 
@@ -120,7 +154,10 @@ di X11/Wayland (`libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxr
 libxi-dev libgl1-mesa-dev`).
 
 Il file `.github/workflows/build.yml` compila su GitHub tutte e sei le versioni: Windows,
-Linux e macOS, ciascuno per Intel/AMD e ARM64.
+Linux e macOS, ciascuno per Intel/AMD e ARM64. Pubblicando un'etichetta di versione
+(per esempio `0.8.0`) crea anche la release con gli archivi
+`mandelbrot-studio-windows-amd64.zip`, `…-linux-arm64.tar.gz`, `…-macos-apple-silicon.tar.gz`
+e così via, che il controllo degli aggiornamenti riconosce.
 
 ## Comandi
 
@@ -147,7 +184,9 @@ Linux e macOS, ciascuno per Intel/AMD e ARM64.
 | `Ctrl+Maiusc+S` / `Ctrl+O` | salva / carica coordinate |
 | `Esc` | chiudi anteprima o finestre, ferma una transizione |
 | `F1` | guida |
-| `F2` / `F3` | riduci o apri il pannello sinistro / destro |
+| `F2` | nascondi / mostra tutte le finestre |
+| `F3` `F4` `F5` `F6` `F7` | mostra o nascondi Posizione, Iterazioni, Calcolo, Colori, Animazione |
+| `F11` | schermo intero sì / no |
 
 ## File e impostazioni
 

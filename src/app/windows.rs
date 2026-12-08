@@ -43,22 +43,13 @@ fn human_bytes(b: f64) -> String {
 }
 
 impl MandelApp {
-    pub(super) fn right_panel(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            if ui.button("»").on_hover_text("Riduci il pannello (F3)").clicked() {
-                self.s.show_right_panel = false;
-            }
-            ui.heading("🎞 Animazione");
-        });
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                self.keyframes_ui(ui);
-                ui.separator();
-                egui::CollapsingHeader::new(RichText::new("🎬 Esporta video").strong())
-                    .default_open(true)
-                    .show(ui, |ui| self.video_settings(ui));
-            });
+    /// The "Animazione" window: keyframes, preview and video export.
+    pub(super) fn animation_pane(&mut self, ui: &mut egui::Ui) {
+        self.keyframes_ui(ui);
+        ui.separator();
+        egui::CollapsingHeader::new(RichText::new("🎬 Esporta video").strong())
+            .default_open(true)
+            .show(ui, |ui| self.video_settings(ui));
     }
 
     fn keyframes_ui(&mut self, ui: &mut egui::Ui) {
@@ -715,6 +706,9 @@ impl MandelApp {
         egui::Window::new("Comandi")
             .open(&mut open)
             .collapsible(false)
+            // Opens in the middle of the window (it can still be moved).
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.screen_rect().center())
             .default_width(480.0)
             .show(ctx, |ui| {
                 ui.label(RichText::new("Mouse").strong());
@@ -760,7 +754,9 @@ impl MandelApp {
                             ("Ctrl+O", "carica coordinate"),
                             ("Esc", "chiudi l'anteprima o le finestre"),
                             ("F1", "questa guida"),
-                            ("F2  /  F3", "riduci o apri il pannello sinistro / destro"),
+                            ("F2", "nascondi / mostra tutte le finestre"),
+                            ("F3 … F7", "mostra o nascondi Posizione, Iterazioni, Calcolo, Colori, Animazione"),
+                            ("F11", "schermo intero sì / no"),
                         ] {
                             ui.label(RichText::new(a).monospace());
                             ui.label(b);
@@ -779,6 +775,8 @@ impl MandelApp {
         egui::Window::new("Informazioni")
             .open(&mut about)
             .collapsible(false)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.screen_rect().center())
             .show(ctx, |ui| {
                 ui.heading("Mandelbrot Studio");
                 ui.label(format!("Versione {}", env!("CARGO_PKG_VERSION")));

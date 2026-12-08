@@ -158,8 +158,12 @@ pub struct AppSettings {
     pub show_help_on_start: bool,
     /// Fly (zoom out, travel, zoom in) when jumping to another position.
     pub animate_moves: bool,
-    pub show_left_panel: bool,
-    pub show_right_panel: bool,
+    /// Where the windows are docked or floating (the docking library's own format).
+    pub layout: Option<serde_json::Value>,
+    /// Look for a newer version on GitHub when the program opens.
+    pub check_updates: bool,
+    /// A version the person chose not to be reminded about.
+    pub skip_version: Option<String>,
     /// Where the program opens: the last position or the starting view.
     pub start_at: StartAt,
     /// Light, dark (night mode) or as the system.
@@ -241,8 +245,9 @@ impl Default for AppSettings {
             last_folder: None,
             show_help_on_start: true,
             animate_moves: true,
-            show_left_panel: true,
-            show_right_panel: true,
+            layout: None,
+            check_updates: true,
+            skip_version: None,
             start_at: StartAt::LastPosition,
             theme: Theme::System,
         }

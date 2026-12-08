@@ -13,34 +13,7 @@ const WARN: Color32 = Color32::from_rgb(255, 200, 80);
 const ERROR: Color32 = Color32::from_rgb(255, 140, 120);
 
 impl MandelApp {
-    pub(super) fn left_panel(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.heading("Comandi");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("«").on_hover_text("Riduci il pannello (F2)").clicked() {
-                    self.s.show_left_panel = false;
-                }
-            });
-        });
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                egui::CollapsingHeader::new(RichText::new("📍 Posizione").strong())
-                    .default_open(true)
-                    .show(ui, |ui| self.position_section(ui));
-                egui::CollapsingHeader::new(RichText::new("🔁 Iterazioni").strong())
-                    .default_open(true)
-                    .show(ui, |ui| self.iterations_section(ui));
-                egui::CollapsingHeader::new(RichText::new("⚙ Calcolo").strong())
-                    .default_open(true)
-                    .show(ui, |ui| self.engine_section(ui));
-                egui::CollapsingHeader::new(RichText::new("🎨 Colori").strong())
-                    .default_open(true)
-                    .show(ui, |ui| self.colors_section(ui));
-            });
-    }
-
-    fn position_section(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn position_section(&mut self, ui: &mut egui::Ui) {
         let decimals = self.s.view.coordinate_decimals(self.view_px.1);
         if self.edits_for != Some(self.s.view) && !self.editing_coords {
             self.edit_re = self.s.view.x.to_decimal(decimals);
@@ -96,8 +69,6 @@ impl MandelApp {
                 self.copy_coordinates(ui.ctx());
             }
         });
-        ui.checkbox(&mut self.s.animate_moves, "Transizione animata")
-            .on_hover_text("Quando cambi posizione o zoomi: movimento fluido invece di un salto");
         if go {
             match (
                 parse_coordinate(&self.edit_re),
@@ -228,7 +199,7 @@ impl MandelApp {
         });
     }
 
-    fn iterations_section(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn iterations_section(&mut self, ui: &mut egui::Ui) {
         let mut it = self.s.iterations;
         ui.add(
             egui::Slider::new(&mut it, 16..=1_000_000)
@@ -289,7 +260,7 @@ impl MandelApp {
         );
     }
 
-    fn engine_section(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn engine_section(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.s.engine, Engine::Gpu, "🖵 Scheda grafica (GPU)");
             ui.selectable_value(&mut self.s.engine, Engine::Cpu, "🖩 Processore (CPU)");
@@ -432,7 +403,7 @@ impl MandelApp {
         }
     }
 
-    fn colors_section(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn colors_section(&mut self, ui: &mut egui::Ui) {
         if self.preview_color.is_some() {
             ui.label(
                 RichText::new("Durante l'anteprima si vedono i colori dei keyframe; qui modifichi quelli della vista.")

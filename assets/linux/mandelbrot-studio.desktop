@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mandelbrot Studio
+GenericName=Esploratore di frattali
+Comment=Esplora l'insieme di Mandelbrot, salva immagini e crea animazioni
+Exec=mandelbrot-studio
+Icon=mandelbrot-studio
+Terminal=false
+Categories=Graphics;Education;Math;Science;
+StartupWMClass=mandelbrot-studio
+Keywords=mandelbrot;frattale;fractal;zoom;

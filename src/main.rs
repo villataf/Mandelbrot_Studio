@@ -8,10 +8,12 @@ mod bigfix;
 mod compute;
 mod export;
 mod flight;
+mod icon;
 mod jobs;
 mod palette;
 mod recommend;
 mod selfcheck;
+mod update;
 mod settings;
 mod video;
 mod view;
@@ -45,11 +47,19 @@ fn main() -> eframe::Result {
         let ok = selfcheck::run(dir);
         std::process::exit(if ok { 0 } else { 1 });
     }
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Mandelbrot Studio")
+        // Linux (Wayland) finds the icon through the .desktop file named after this id.
+        .with_app_id("mandelbrot-studio")
+        .with_inner_size([1440.0, 900.0])
+        .with_min_inner_size([960.0, 600.0])
+        // Opens filling the whole screen (F11 switches to true full screen without borders).
+        .with_maximized(true);
+    if let Some(icon) = icon::window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Mandelbrot Studio")
-            .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([960.0, 600.0]),
+        viewport,
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
@@ -174,6 +184,16 @@ fn diagnostics() {
             }
         }
         None => println!("ffmpeg non trovato"),
+    }
+    match update::check() {
+        Ok(Some(u)) => println!(
+            "Aggiornamento disponibile: {} (in uso {}) · {}",
+            u.version,
+            update::CURRENT,
+            u.download.as_deref().unwrap_or(&u.page)
+        ),
+        Ok(None) => println!("Aggiornamenti: nessuna versione più recente di {}", update::CURRENT),
+        Err(e) => println!("Aggiornamenti: controllo non riuscito ({e})"),
     }
 }
 

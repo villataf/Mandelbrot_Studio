@@ -1,7 +1,9 @@
 //! The window: viewer, side panels, dialogs and keyboard/mouse controls.
 
+mod dock;
 mod panels;
 mod viewer;
+mod updates;
 mod windows;
 
 use std::path::PathBuf;
@@ -16,6 +18,7 @@ use crate::compute::gpu::AdapterEntry;
 use crate::compute::{ComputeHub, Engine, FractalParams};
 use crate::export::ImageFormat;
 use crate::flight::{Flight, ZoomStep};
+use dock::Pane;
 use crate::jobs::{self, JobStatus};
 use crate::palette::{colorize, ColorMap, ColorSettings, Lut, Palette};
 use crate::recommend::Recommendation;
@@ -125,6 +128,14 @@ pub struct MandelApp {
     show_help: bool,
     show_about: bool,
     gpu_ready_seen: bool,
+    /// Where the windows are (taken out while they are drawn).
+    dock: Option<egui_dock::DockState<Pane>>,
+    /// The layout before F2 hid every window.
+    hidden_layout: Option<egui_dock::DockState<Pane>>,
+    /// Newer-version check: where the result arrives, whether one is running, the offer shown.
+    update_slot: updates::UpdateSlot,
+    update_checking: bool,
+    update_offer: Option<crate::update::Update>,
     /// The zoom-out/zoom-in transition in progress, and when it started.
     flight: Option<(Flight, Instant)>,
     /// A short animated zoom in progress (wheel, keys, double click, rectangle).
@@ -155,6 +166,7 @@ impl MandelApp {
             s.iterations = AppSettings::default().iterations;
         }
         apply_theme(&ctx, s.theme);
+        let check_updates = s.check_updates;
         let hub = ComputeHub::new();
         {
             let c = ctx.clone();
@@ -181,7 +193,7 @@ impl MandelApp {
         let last_color = s.color.clone();
         let show_help = s.show_help_on_start;
         let view = s.view;
-        MandelApp {
+        let mut app = MandelApp {
             worker: ViewWorker::new(hub.clone(), ctx.clone()),
             recommender: Recommender::new(ctx.clone()),
             hub,
@@ -224,12 +236,21 @@ impl MandelApp {
             show_help,
             show_about: false,
             gpu_ready_seen: false,
+            dock: Some(dock::restore_layout(s.layout.as_ref())),
+            hidden_layout: None,
+            update_slot: Default::default(),
+            update_checking: false,
+            update_offer: None,
             flight: None,
             zoom_step: None,
             view_points: (800.0, 600.0),
             moved: false,
             s,
+        };
+        if check_updates {
+            app.start_update_check(&ctx, false);
         }
+        app
     }
 
     // ----------------------------------------------------------------------------------------
@@ -682,6 +703,11 @@ impl MandelApp {
                 Key::F1,
                 Key::F2,
                 Key::F3,
+                Key::F4,
+                Key::F5,
+                Key::F6,
+                Key::F7,
+                Key::F11,
                 Key::Escape,
                 Key::C,
             ];
@@ -724,8 +750,16 @@ impl MandelApp {
                 }
                 Key::Space => self.toggle_play(),
                 Key::F1 => self.show_help = !self.show_help,
-                Key::F2 => self.s.show_left_panel = !self.s.show_left_panel,
-                Key::F3 => self.s.show_right_panel = !self.s.show_right_panel,
+                Key::F2 => self.hide_all_panes(),
+                Key::F3 => self.toggle_pane(Pane::Posizione, ctx),
+                Key::F4 => self.toggle_pane(Pane::Iterazioni, ctx),
+                Key::F5 => self.toggle_pane(Pane::Calcolo, ctx),
+                Key::F6 => self.toggle_pane(Pane::Colori, ctx),
+                Key::F7 => self.toggle_pane(Pane::Animazione, ctx),
+                Key::F11 => {
+                    let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+                }
                 Key::C => self.copy_coordinates(ctx),
                 Key::Escape => {
                     self.selection_start = None;
@@ -772,7 +806,10 @@ impl MandelApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            ui.menu_button("Vista", |ui| {
+            ui.menu_button("Visualizza", |ui| {
+                self.view_menu(ctx, ui);
+                ui.separator();
+                ui.label(RichText::new("Frattale").strong());
                 if ui.button("Vista iniziale   Home").clicked() {
                     self.reset_view();
                     ui.close_menu();
@@ -786,9 +823,11 @@ impl MandelApp {
                     ui.close_menu();
                 }
                 ui.separator();
-                ui.checkbox(&mut self.s.show_left_panel, "Pannello dei comandi   F2");
-                ui.checkbox(&mut self.s.show_right_panel, "Pannello dell'animazione   F3");
-                ui.checkbox(&mut self.s.animate_moves, "Transizione animata tra posizioni");
+                let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                if ui.button(if full { "Esci da schermo intero   F11" } else { "Schermo intero   F11" }).clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+                    ui.close_menu();
+                }
             });
             ui.menu_button("Impostazioni", |ui| {
                 ui.label(RichText::new("Aspetto").strong());
@@ -806,8 +845,13 @@ impl MandelApp {
                 }
                 ui.separator();
                 ui.checkbox(&mut self.s.animate_moves, "Transizione animata tra posizioni");
+                ui.checkbox(&mut self.s.check_updates, "Controlla gli aggiornamenti all'avvio");
             });
             ui.menu_button("Aiuto", |ui| {
+                if ui.button("Controlla aggiornamenti…").clicked() {
+                    self.start_update_check(ctx, true);
+                    ui.close_menu();
+                }
                 if ui.button("Comandi mouse e tastiera   F1").clicked() {
                     self.show_help = true;
                     ui.close_menu();
@@ -1007,6 +1051,7 @@ impl MandelApp {
 impl eframe::App for MandelApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.collect_results();
+        self.collect_update();
 
         if self.playing {
             let dt = ctx.input(|i| i.stable_dt).min(0.1) as f64;
@@ -1035,48 +1080,15 @@ impl eframe::App for MandelApp {
             });
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| self.status_bar(ui));
 
-        // Side panels fold down to a thin strip with a button to open them again.
-        let strip = |id: &str| egui::SidePanel::left(id.to_owned()).resizable(false).exact_width(30.0);
-        egui::SidePanel::show_animated_between(
-            ctx,
-            self.s.show_left_panel,
-            strip("controls-folded"),
-            egui::SidePanel::left("controls").resizable(true).default_width(330.0).min_width(260.0),
-            |ui, how_open| {
-                if how_open == 0.0 {
-                    if ui.button("»").on_hover_text("Apri il pannello dei comandi (F2)").clicked() {
-                        self.s.show_left_panel = true;
-                    }
-                } else {
-                    self.left_panel(ui);
-                }
-            },
-        );
-        let strip = |id: &str| egui::SidePanel::right(id.to_owned()).resizable(false).exact_width(30.0);
-        egui::SidePanel::show_animated_between(
-            ctx,
-            self.s.show_right_panel,
-            strip("animation-folded"),
-            egui::SidePanel::right("animation").resizable(true).default_width(320.0).min_width(260.0),
-            |ui, how_open| {
-                if how_open == 0.0 {
-                    if ui.button("«").on_hover_text("Apri il pannello dell'animazione (F3)").clicked() {
-                        self.s.show_right_panel = true;
-                    }
-                } else {
-                    self.right_panel(ui);
-                }
-            },
-        );
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ctx, |ui| self.viewer(ui));
+        // The fractal in the middle and the movable, dockable windows around it.
+        self.dock_area(ctx);
 
         if self.show_image_dialog {
             self.image_dialog(ctx);
         }
         self.jobs_windows(ctx);
         self.help_windows(ctx);
+        self.update_window(ctx);
 
         self.update_texture(ctx);
         self.schedule_work(ctx);
@@ -1086,6 +1098,9 @@ impl eframe::App for MandelApp {
         if let Some(p) = self.preview.take() {
             self.s.view = p.view;
             self.s.iterations = p.iterations;
+        }
+        if let Some(dock) = &self.dock {
+            self.s.layout = dock::save_layout(dock);
         }
         if let Err(e) = self.s.save() {
             eprintln!("Impossibile salvare le impostazioni: {e}");
